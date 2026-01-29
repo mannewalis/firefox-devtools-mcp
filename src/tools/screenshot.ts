@@ -2,6 +2,7 @@
  * Screenshot tools for visual capture
  */
 
+import { writeFile } from 'fs/promises';
 import { successResponse, errorResponse, TOKEN_LIMITS } from '../utils/response-helpers.js';
 import { handleUidError } from '../utils/uid-helpers.js';
 import type { McpToolResponse } from '../types/common.js';
@@ -9,22 +10,31 @@ import type { McpToolResponse } from '../types/common.js';
 // Tool definitions
 export const screenshotPageTool = {
   name: 'screenshot_page',
-  description: 'Capture page screenshot as base64 PNG.',
+  description: 'Capture page screenshot as base64 PNG. If filePath is provided, saves to disk instead of returning base64 (avoids truncation for large images).',
   inputSchema: {
     type: 'object',
-    properties: {},
+    properties: {
+      filePath: {
+        type: 'string',
+        description: 'Optional file path to save the screenshot. If provided, writes PNG to disk and returns success message instead of base64 data.',
+      },
+    },
   },
 };
 
 export const screenshotByUidTool = {
   name: 'screenshot_by_uid',
-  description: 'Capture element screenshot by UID as base64 PNG.',
+  description: 'Capture element screenshot by UID as base64 PNG. If filePath is provided, saves to disk instead of returning base64.',
   inputSchema: {
     type: 'object',
     properties: {
       uid: {
         type: 'string',
         description: 'Element UID from snapshot',
+      },
+      filePath: {
+        type: 'string',
+        description: 'Optional file path to save the screenshot. If provided, writes PNG to disk and returns success message instead of base64 data.',
       },
     },
     required: ['uid'],
@@ -49,8 +59,9 @@ function buildScreenshotResponse(base64Png: string, label: string): McpToolRespo
 }
 
 // Handlers
-export async function handleScreenshotPage(_args: unknown): Promise<McpToolResponse> {
+export async function handleScreenshotPage(args: unknown): Promise<McpToolResponse> {
   try {
+    const { filePath } = (args as { filePath?: string }) || {};
     const { getFirefox } = await import('../index.js');
     const firefox = await getFirefox();
 
@@ -58,6 +69,14 @@ export async function handleScreenshotPage(_args: unknown): Promise<McpToolRespo
 
     if (!base64Png || typeof base64Png !== 'string') {
       throw new Error('Invalid screenshot data');
+    }
+
+    // If filePath provided, save to disk instead of returning base64
+    if (filePath) {
+      const buffer = Buffer.from(base64Png, 'base64');
+      await writeFile(filePath, buffer);
+      const sizeKB = Math.round(buffer.length / 1024);
+      return successResponse(`📸 Screenshot saved to ${filePath} (${sizeKB}KB)`);
     }
 
     return buildScreenshotResponse(base64Png, 'page');
@@ -68,7 +87,7 @@ export async function handleScreenshotPage(_args: unknown): Promise<McpToolRespo
 
 export async function handleScreenshotByUid(args: unknown): Promise<McpToolResponse> {
   try {
-    const { uid } = args as { uid: string };
+    const { uid, filePath } = args as { uid: string; filePath?: string };
 
     if (!uid || typeof uid !== 'string') {
       throw new Error('uid required');
@@ -82,6 +101,14 @@ export async function handleScreenshotByUid(args: unknown): Promise<McpToolRespo
 
       if (!base64Png || typeof base64Png !== 'string') {
         throw new Error('Invalid screenshot data');
+      }
+
+      // If filePath provided, save to disk instead of returning base64
+      if (filePath) {
+        const buffer = Buffer.from(base64Png, 'base64');
+        await writeFile(filePath, buffer);
+        const sizeKB = Math.round(buffer.length / 1024);
+        return successResponse(`📸 Screenshot saved to ${filePath} (${sizeKB}KB)`);
       }
 
       return buildScreenshotResponse(base64Png, uid);
